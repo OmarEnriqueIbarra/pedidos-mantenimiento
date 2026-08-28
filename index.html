@@ -271,6 +271,22 @@ function parseFechaCmp(fecha){
 function renderLista(){
   var lista = document.getElementById('listaPedidos');
   var hoy = fmtDate(hoyISO());
+
+  // actualizarTodo() vuelve a llamar a renderLista() cada 20 segundos para
+  // traer pedidos nuevos. Antes eso pisaba TODO el HTML de la lista sin
+  // avisar, así que si alguien estaba a mitad de escribir la Resolución
+  // (algo que puede tardar más de 20s) el cuadro se cerraba solo y perdía
+  // lo que llevaba escrito — el bug que reportó Matías. Ahora, antes de
+  // reconstruir la lista, guardamos qué cubo de Resolución estaba abierto
+  // y lo que tenía tipeado, y lo restauramos después de redibujar.
+  var formAbiertoId = null, borrador = '';
+  var formAbiertoEl = document.querySelector('.atender-form.on');
+  if(formAbiertoEl){
+    formAbiertoId = formAbiertoEl.id.replace('atenderForm_', '');
+    var taAbierto = document.getElementById('notaAtencion_'+formAbiertoId);
+    if(taAbierto) borrador = taAbierto.value;
+  }
+
   // "Registro del día" muestra solo los pedidos de HOY. Antes agrupaba y
   // mostraba todas las fechas que hubiera en la planilla, lo cual no
   // coincidía con lo que decía el título de la sección.
@@ -314,6 +330,24 @@ function renderLista(){
       '</div>';
   });
   lista.innerHTML = html;
+
+  // Restaurar el cubo que estaba abierto (si el pedido sigue pendiente
+  // después de traer los datos nuevos) junto con lo que ya se había
+  // escrito, y devolver el foco para que se pueda seguir tipeando sin
+  // notar que la lista se redibujó atrás.
+  if(formAbiertoId){
+    var formRestaurado = document.getElementById('atenderForm_'+formAbiertoId);
+    if(formRestaurado){
+      formRestaurado.classList.add('on');
+      var taRestaurado = document.getElementById('notaAtencion_'+formAbiertoId);
+      if(taRestaurado){
+        taRestaurado.value = borrador;
+        taRestaurado.focus();
+        var largo = taRestaurado.value.length;
+        taRestaurado.setSelectionRange(largo, largo);
+      }
+    }
+  }
 }
 
 // Deja abierto un solo cubo de Resolución a la vez (tipo acordeón). Antes
