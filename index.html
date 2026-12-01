@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pedidos de Atención v5 — Akapol</title>
+<title>Pedidos de Atención v6 — Akapol</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap');
 :root{
@@ -75,6 +75,7 @@ body{background:var(--bg);color:var(--tx);font-family:'Inter',sans-serif;font-si
 .atender-form label{display:block;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--mu);margin-bottom:5px;}
 .atender-form textarea{width:100%;border:1px solid var(--br);border-radius:8px;padding:8px;font-size:12.5px;font-family:'Inter',sans-serif;margin-bottom:8px;}
 
+.atender-form input{width:100%;border:1px solid var(--br);border-radius:8px;padding:7px 8px;font-size:12.5px;font-family:'Inter',sans-serif;margin-bottom:8px;background:#fff;}
 .atender-form select{width:100%;border:1px solid var(--br);border-radius:8px;padding:8px;font-size:12.5px;font-family:'Inter',sans-serif;margin-bottom:8px;background:#fff;}
 .err-inline{font-size:12px;color:var(--rd);font-weight:700;margin-top:6px;}
 .vacio{text-align:center;color:var(--mu);padding:30px 10px;font-size:13px;}
@@ -94,8 +95,15 @@ body{background:var(--bg);color:var(--tx);font-family:'Inter',sans-serif;font-si
 
   <div class="card">
     <h2>Registrar nueva llamada</h2>
-    <div class="reloj-auto" id="relojAuto"></div>
     <div class="grid">
+      <div class="f">
+        <label>Fecha de la llamada</label>
+        <input type="date" id="fechaLlamada">
+      </div>
+      <div class="f">
+        <label>Hora de la llamada</label>
+        <input type="time" id="horaLlamada">
+      </div>
       <div class="f">
         <label>Supervisor de producción</label>
         <select id="supervisor"></select>
@@ -109,6 +117,7 @@ body{background:var(--bg);color:var(--tx);font-family:'Inter',sans-serif;font-si
         <textarea id="detalle" placeholder="Equipo y qué está pasando..."></textarea>
       </div>
     </div>
+    <div class="reloj-auto" style="margin:8px 0 0">Si la llamada es de recién, dejá la fecha y hora como están. La hora en que lo pasás al sistema se guarda sola.</div>
     <button class="btn btn-ac" id="btnRegistrar" onclick="registrarPedido()" disabled>Registrar llamada</button>
     <div class="status" id="statusRegistro"></div>
   </div>
@@ -241,15 +250,25 @@ function detalleDeLlamada(p){
 }
 function truncar(s, n){ s = s || ''; return s.length > n ? s.slice(0, n-1)+'…' : s; }
 
-function hoyTxt(){
+function hoyISO(){
   var d=new Date();
-  return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear()+' '+
-         String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 }
-function actualizarRelojAuto(){
-  var el = document.getElementById('relojAuto');
-  if(el) el.textContent = 'Se guarda automáticamente con la fecha y hora actuales: ' + hoyTxt() + ' hs';
+function horaAhora(){
+  var d=new Date();
+  return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
 }
+// Fecha/hora de la llamada: arranca en "ahora" y se sigue moviendo con el
+// reloj mientras no la toques. Si la cambiás a mano, queda fija.
+var llamadaEditada = false;
+function ponerAhoraLlamada(){
+  if(llamadaEditada) return;
+  document.getElementById('fechaLlamada').value = hoyISO();
+  document.getElementById('horaLlamada').value = horaAhora();
+}
+function isoADmy(iso){ var p=(iso||'').split('-'); return p.length===3 ? p[2]+'/'+p[1]+'/'+p[0] : ''; }
+// 'dd/mm/aaaa' + 'HH:mm' → 'aaaammddHHmm'
+function claveFH(fecha, hora){ return parseFechaCmp(fecha) + (hora||'').replace(':',''); }
 
 // ── POST con respuesta real del servidor ──
 function enviar(payload){
@@ -260,7 +279,9 @@ function enviar(payload){
 
 // ── Registrar ──
 function checkReady(){
-  var ok = document.getElementById('detalle').value.trim() &&
+  var ok = document.getElementById('fechaLlamada').value &&
+           document.getElementById('horaLlamada').value &&
+           document.getElementById('detalle').value.trim() &&
            document.getElementById('supervisor').value &&
            document.getElementById('linea').value;
   document.getElementById('btnRegistrar').disabled = !ok;
@@ -270,6 +291,8 @@ function registrarPedido(){
   var payload = {
     action: 'nuevo',
     id: 'ped_'+Date.now()+'_'+Math.random().toString(36).slice(2,7),
+    fechaLlamada: document.getElementById('fechaLlamada').value,
+    horaLlamada: document.getElementById('horaLlamada').value,
     supervisor: document.getElementById('supervisor').value,
     linea: document.getElementById('linea').value,
     detalle: document.getElementById('detalle').value.trim()
@@ -284,6 +307,7 @@ function registrarPedido(){
       document.getElementById('detalle').value = '';
       document.getElementById('supervisor').value = '';
       document.getElementById('linea').value = '';
+      llamadaEditada = false; ponerAhoraLlamada();
       btn.textContent = 'Registrar llamada'; checkReady();
       actualizarTodo();
     })
@@ -346,6 +370,7 @@ function renderLista(){
       if(p.supervisor) meta.push('👤 '+esc(p.supervisor));
       if(p.linea) meta.push('🏭 '+esc(p.linea));
       if(p.turno) meta.push('🕐 Turno '+esc(p.turno));
+      if(p.registrado) meta.push('📝 Registrado '+esc(p.registrado));
       var abierto = pendiente && p.id===abiertoId;
       var b = borradores[p.id] || {};
       html += '<div class="pedido-card '+(pendiente?'pendiente':'atendido')+'">'+
@@ -362,6 +387,10 @@ function renderLista(){
               '<div class="atender-ref">Vas a cerrar <b>'+esc(p.codigo)+'</b> — '+esc(truncar(detalleDeLlamada(p), 70))+'</div>'+
               '<label>Técnico que atendió</label>'+
               '<select id="tecnico_'+esc(p.id)+'" onchange="guardarBorrador(\''+esc(p.id)+'\')">'+opcionesTecnicos(b.tecnico)+'</select>'+
+              '<div class="grid" style="gap:8px">'+
+                '<div><label>Fecha fin del trabajo</label><input type="date" id="fechaFin_'+esc(p.id)+'" value="'+esc(b.fechaFin||'')+'" onchange="guardarBorrador(\''+esc(p.id)+'\')"></div>'+
+                '<div><label>Hora fin del trabajo</label><input type="time" id="horaFin_'+esc(p.id)+'" value="'+esc(b.horaFin||'')+'" onchange="guardarBorrador(\''+esc(p.id)+'\')"></div>'+
+              '</div>'+
               '<label>Resolución</label>'+
               '<textarea id="notaAtencion_'+esc(p.id)+'" oninput="guardarBorrador(\''+esc(p.id)+'\')" placeholder="¿Qué se hizo para resolverlo?">'+esc(b.nota)+'</textarea>'+
               '<button class="btn btn-ac" style="margin-top:0" id="btnConf_'+esc(p.id)+'" onclick="confirmarAtencion(\''+esc(p.id)+'\')">Confirmar</button>'+
@@ -371,7 +400,7 @@ function renderLista(){
               ? '<div class="nota-atendido">'+
                   (p.tecnico ? '🔧 '+esc(p.tecnico)+'<br>' : '')+
                   (p.notaResolucion ? '✓ Resolución: '+esc(p.notaResolucion) : '')+
-                  (p.fechaAtencion ? '<span class="cierre">Cerrado el '+esc(p.fechaAtencion)+'</span>' : '')+
+                  (p.fechaAtencion ? '<span class="cierre">Trabajo finalizado el '+esc(p.fechaAtencion)+'</span>' : '')+
                 '</div>'
               : ''))+
       '</div>';
@@ -383,6 +412,8 @@ function renderLista(){
 function guardarBorrador(id){
   borradores[id] = {
     tecnico: document.getElementById('tecnico_'+id).value,
+    fechaFin: document.getElementById('fechaFin_'+id).value,
+    horaFin: document.getElementById('horaFin_'+id).value,
     nota: document.getElementById('notaAtencion_'+id).value
   };
 }
@@ -391,7 +422,14 @@ function guardarBorrador(id){
 function toggleAtenderForm(id){
   abiertoId = (abiertoId === id) ? null : id;
   document.querySelectorAll('.atender-form.on').forEach(function(f){ f.classList.remove('on'); });
-  if(abiertoId) document.getElementById('atenderForm_'+id).classList.add('on');
+  if(abiertoId){
+    document.getElementById('atenderForm_'+id).classList.add('on');
+    // Fin del trabajo arranca en "ahora" (si no había nada cargado).
+    var ff = document.getElementById('fechaFin_'+id), hf = document.getElementById('horaFin_'+id);
+    if(!ff.value) ff.value = hoyISO();
+    if(!hf.value) hf.value = horaAhora();
+    guardarBorrador(id);
+  }
   if(!abiertoId && renderPendiente) renderLista();
 }
 
@@ -399,11 +437,17 @@ function confirmarAtencion(id){
   var tecnico = document.getElementById('tecnico_'+id).value;
   var resolucion = document.getElementById('notaAtencion_'+id).value.trim();
   var err = document.getElementById('errAt_'+id);
-  if(!tecnico || !resolucion){ err.textContent = 'Elegí el técnico y escribí la resolución.'; return; }
+  var fechaFin = document.getElementById('fechaFin_'+id).value;
+  var horaFin = document.getElementById('horaFin_'+id).value;
+  if(!tecnico || !resolucion || !fechaFin || !horaFin){ err.textContent = 'Completá fecha y hora de fin, técnico y resolución.'; return; }
+  var p = PEDIDOS.filter(function(x){ return x.id===id; })[0];
+  if(p && p.fecha && p.hora && claveFH(isoADmy(fechaFin), horaFin) < claveFH(p.fecha, p.hora)){
+    err.textContent = 'El fin del trabajo no puede ser anterior a la llamada ('+p.fecha+' '+p.hora+').'; return;
+  }
   var btn = document.getElementById('btnConf_'+id);
   btn.disabled = true; btn.textContent = 'Guardando...'; err.textContent = '';
 
-  enviar({ action:'atender', id:id, tecnico:tecnico, resolucion:resolucion })
+  enviar({ action:'atender', id:id, tecnico:tecnico, resolucion:resolucion, fechaFin:fechaFin, horaFin:horaFin })
     .then(function(){
       delete borradores[id];
       abiertoId = null;
@@ -418,11 +462,14 @@ function confirmarAtencion(id){
 // ── Inicio ──
 document.getElementById('supervisor').innerHTML = opciones(SUPERVISORES, '— Elegí el supervisor —');
 document.getElementById('linea').innerHTML = opciones(LINEAS, '— Elegí la línea —');
-['detalle','supervisor','linea'].forEach(function(id){
+['detalle','supervisor','linea','fechaLlamada','horaLlamada'].forEach(function(id){
   document.getElementById(id).addEventListener(id==='detalle'?'input':'change', checkReady);
 });
-actualizarRelojAuto();
-setInterval(actualizarRelojAuto, 15000);
+['fechaLlamada','horaLlamada'].forEach(function(id){
+  document.getElementById(id).addEventListener('input', function(){ llamadaEditada = true; });
+});
+ponerAhoraLlamada();
+setInterval(ponerAhoraLlamada, 15000);
 checkReady();
 actualizarTodo();
 setInterval(function(){ actualizarTodo(true); }, 20000);
