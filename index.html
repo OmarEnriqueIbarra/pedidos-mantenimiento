@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pedidos de Atención — Producción a Mantenimiento — Akapol</title>
+<title>Pedidos de Atención v5 — Akapol</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap');
 :root{
@@ -53,6 +53,8 @@ body{background:var(--bg);color:var(--tx);font-family:'Inter',sans-serif;font-si
 .filtro-btn{padding:6px 12px;border-radius:20px;border:1px solid var(--br);background:#fff;font-size:11.5px;font-weight:700;cursor:pointer;color:var(--mu);}
 .filtro-btn.on{background:var(--ac);border-color:var(--ac);color:#fff;}
 
+.fecha-titulo{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--mu);margin:18px 0 8px;padding-bottom:6px;border-bottom:2px solid var(--br);}
+.fecha-titulo:first-child{margin-top:0;}
 
 .pedido-card{border:1.5px solid var(--br);border-radius:10px;padding:12px 14px;margin-bottom:9px;}
 .pedido-card.pendiente{border-left:4px solid var(--yl);}
@@ -73,6 +75,8 @@ body{background:var(--bg);color:var(--tx);font-family:'Inter',sans-serif;font-si
 .atender-form label{display:block;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--mu);margin-bottom:5px;}
 .atender-form textarea{width:100%;border:1px solid var(--br);border-radius:8px;padding:8px;font-size:12.5px;font-family:'Inter',sans-serif;margin-bottom:8px;}
 
+.atender-form select{width:100%;border:1px solid var(--br);border-radius:8px;padding:8px;font-size:12.5px;font-family:'Inter',sans-serif;margin-bottom:8px;background:#fff;}
+.err-inline{font-size:12px;color:var(--rd);font-weight:700;margin-top:6px;}
 .vacio{text-align:center;color:var(--mu);padding:30px 10px;font-size:13px;}
 </style>
 </head>
@@ -92,9 +96,17 @@ body{background:var(--bg);color:var(--tx);font-family:'Inter',sans-serif;font-si
     <h2>Registrar nueva llamada</h2>
     <div class="reloj-auto" id="relojAuto"></div>
     <div class="grid">
+      <div class="f">
+        <label>Supervisor de producción</label>
+        <select id="supervisor"></select>
+      </div>
+      <div class="f">
+        <label>Línea</label>
+        <select id="linea"></select>
+      </div>
       <div class="f full">
         <label>Detalle de la llamada</label>
-        <textarea id="detalle" placeholder="Quién llamó, equipo o línea, y qué está pasando..."></textarea>
+        <textarea id="detalle" placeholder="Equipo y qué está pasando..."></textarea>
       </div>
     </div>
     <button class="btn btn-ac" id="btnRegistrar" onclick="registrarPedido()" disabled>Registrar llamada</button>
@@ -103,7 +115,7 @@ body{background:var(--bg);color:var(--tx);font-family:'Inter',sans-serif;font-si
 
   <div class="card">
     <div class="top-row">
-      <h2 style="margin:0">Registro del día</h2>
+      <h2 style="margin:0">Registro de llamadas</h2>
       <button class="btn btn-gh btn-sm" onclick="actualizarTodo()">🔄 Actualizar</button>
     </div>
     <div class="filtro-btns" style="margin-bottom:12px">
@@ -120,271 +132,300 @@ body{background:var(--bg);color:var(--tx);font-family:'Inter',sans-serif;font-si
 var APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzSI1HpA68K5muEfz8LrvTKrpexOlMLYJbKh9pbCD4zz1mpugXLh079QY5TdF8NFV0t/exec';
 var PEDIDOS = [];
 var filtroActual = 'todos';
+var abiertoId = null;        // pedido con el cuadro de Resolución abierto
+var borradores = {};         // id -> {tecnico, nota} lo tipeado sin confirmar
+var renderPendiente = false; // hubo datos nuevos mientras el cuadro estaba abierto
+
+// ── Listados (fuente: Personal_de_Mantenimiento_2026.xlsx) ──
+var SUPERVISORES = [
+  'AHE - Almeida, Hector Alexis',
+  'COD - Cisneros, Osvaldo David',
+  'CUM - Mañanes, Cristian Ruben (Enc. de línea)',
+  'CWF - Corvalan, Walter Fabian',
+  'EEL - Eckerdt, Emilio Leon',
+  'FGM - Moyano, Fernando Gabriel (Enc. de línea)',
+  'JAL - Leiva, Jorge Alberto',
+  'JJD - Dome, Juan Jose'
+];
+var TECNICOS = {
+  'Turno Mañana': [
+    'BEC - Bertani, Christian Alberto (Electricista)',
+    'DFG - Deandrea, Fabian Guillermo (Electricista)',
+    'REG - Grasso, Mariano Eduardo (Electricista)',
+    'DMZ - Mansilo Zanon, Diego Hernan (Mecánico)',
+    'DOP - Perez, Daniel Osvaldo (Mecánico)',
+    'GPA - Gonzalez, Pascual Adrian (Mecánico)',
+    'LRM - Lujan, Ramon Manuel Avelino (Mecánico)',
+    'MJL - Luna, Mariano Javier (Mecánico)',
+    'MRB - Brusa, Marcelo Adrian (Mecánico)',
+    'REM - Martinez, Ruben Ernesto (Tornero)'
+  ],
+  'Turno Tarde': [
+    'AFQ - Ruiz Aquino, Alberto Federico (Electricista)',
+    'BEE - Barreyro, Emiliano Ezequiel (Mecánico)',
+    'JIS - Isnardo, Javier Raul Matias (Mecánico)',
+    'LJM - Morales, Luis Javier (Mecánico)',
+    'OEF - Fernandez, Jorge Ernesto (Mecánico)'
+  ]
+};
+var LINEAS = [
+  'JA00041 - Empaque La Gotita N°1',
+  'JA00042 - Fraccionado y empaque La Gotita Gel + 10 ml',
+  'JA00043 - Fraccionado y empaque Poxipol 14',
+  'JA00044 - Empaque Poxipol 70 y Poxilina 250',
+  'JA00049 - Fraccionado y empaque Latas',
+  'JA00052 - Empaque Fastix 25',
+  'JA00053 - Ensamblado pico y tapa La Gotita',
+  'JA00054 - Fraccionado La Gotita N°1',
+  'JA00055 - Fraccionado La Gotita N°2',
+  'JA00057 - Fraccionado La Gotita 10 ml',
+  'JA00058 - Etiquetado La Gotita 10 ml',
+  'JA00059 - Ensamblado tapa retén Voligoma',
+  'JA00062 - Fraccionado y empaque Poxilina',
+  'JA00063 - Fraccionado Poximix 0,5 kg',
+  'JA00064 - Fraccionado y empaque Poximix 1,25 kg',
+  'JA00065 - Fraccionado Pulpito',
+  'JA00070 - Fraccionado Poxipol 70',
+  'JA00080 - Fraccionado y empaque Poximix 5 kg / 3 kg',
+  'JA00086 - Fraccionado y empaque Voligoma Capmatic',
+  'JA00091 - Fraccionado y empaque Eccole',
+  'JA00092 - Empaque La Gotita N°2',
+  'JA00106 - Lubricado y ensamble tapa Eccole',
+  'JA00124 - Fraccionado y empaque Poxiran / Unipox',
+  'JA00130 - Fraccionado y empaque Eccole - Romaco',
+  'JA00131 - Fraccionado y empaque Poxipol 14 ml - Romaco',
+  'Otro (aclarar en el detalle)'
+];
 
 function esc(s){ return (s||'').toString().replace(/[&<>"']/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function opciones(lista, placeholder){
+  return '<option value="">'+esc(placeholder)+'</option>' +
+    lista.map(function(x){ return '<option>'+esc(x)+'</option>'; }).join('');
+}
+function opcionesTecnicos(sel){
+  var h = '<option value="">— Elegí el técnico —</option>';
+  Object.keys(TECNICOS).forEach(function(g){
+    h += '<optgroup label="'+esc(g)+'">' + TECNICOS[g].map(function(x){
+      return '<option'+(x===sel?' selected':'')+'>'+esc(x)+'</option>';
+    }).join('') + '</optgroup>';
+  });
+  return h;
+}
 
-// Normaliza fecha/hora por si la planilla las devuelve como objeto Date /
-// timestamp ISO / fracción de día en vez de texto plano.
+// ── Normalización de fecha/hora (dd/mm/aaaa y HH:mm con ceros) ──
 function normFecha(v){
-  if(v===undefined || v===null || v==='') return v;
+  if(v===undefined || v===null || v==='') return '';
   var s = String(v);
   var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if(m) return m[3]+'/'+m[2]+'/'+m[1];
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if(m) return m[1].padStart(2,'0')+'/'+m[2].padStart(2,'0')+'/'+m[3];
   return s;
 }
 function normHora(v){
-  if(v===undefined || v===null || v==='') return v;
-  if(typeof v === 'number' || /^0?\.\d+$/.test(v)){
-    var frac = parseFloat(v);
-    var totalMin = Math.round(frac*24*60);
-    var hh = Math.floor(totalMin/60)%24;
-    var mm = totalMin%60;
-    return String(hh).padStart(2,'0')+':'+String(mm).padStart(2,'0');
-  }
-  var m = String(v).match(/T(\d{2}):(\d{2})/);
-  if(m) return m[1]+':'+m[2];
+  if(v===undefined || v===null || v==='') return '';
+  var m = String(v).match(/(\d{1,2}):(\d{2})/);
+  if(m) return m[1].padStart(2,'0')+':'+m[2];
   return String(v);
 }
+function parseFechaCmp(fecha){
+  var p = (fecha||'').split('/');
+  if(p.length!==3) return '00000000';
+  return p[2]+p[1].padStart(2,'0')+p[0].padStart(2,'0');
+}
 
-// Junta lo que haya en quienLlamo/equipo/problema en un solo texto.
-// Los pedidos nuevos solo traen "problema" cargado (ahí es donde el backend
-// guarda el texto de "Detalle de la llamada"); los pedidos viejos, de antes
-// de este cambio, todavía tienen los tres datos por separado — así se
-// siguen viendo bien sin tocar los datos históricos.
+// Pedidos viejos tenían quién llamó / equipo / problema por separado.
 function detalleDeLlamada(p){
   var partes = [p.quienLlamo, p.equipo, p.problema].filter(function(x){ return x && String(x).trim(); });
   return partes.join(' — ');
 }
+function truncar(s, n){ s = s || ''; return s.length > n ? s.slice(0, n-1)+'…' : s; }
 
-// El código (M-0001...) lo genera el backend al crear el pedido. Este
-// fallback solo entra en juego para pedidos que todavía no tienen uno
-// (los de antes de este cambio, hasta que se corra el backfill en Apps
-// Script) — arma una numeración local para que la columna no quede vacía,
-// ordenando por fecha+hora+id.
-function asignarCodigosFaltantes(pedidos){
-  var faltan = pedidos.some(function(p){ return !p.codigo; });
-  if(!faltan) return pedidos;
-  var ordenados = pedidos.slice().sort(function(a,b){
-    var ca = parseFechaCmp(a.fecha)+(a.hora||'');
-    var cb = parseFechaCmp(b.fecha)+(b.hora||'');
-    if(ca<cb) return -1;
-    if(ca>cb) return 1;
-    return (a.id||'') < (b.id||'') ? -1 : 1;
-  });
-  ordenados.forEach(function(p, i){
-    if(!p.codigo) p.codigo = 'M-'+String(i+1).padStart(4,'0');
-  });
-  return pedidos;
-}
-
-function hoyISO(){
+function hoyTxt(){
   var d=new Date();
-  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear()+' '+
+         String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
 }
-function horaAhoraHHMM(){
-  var d=new Date();
-  return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
-}
-function fmtDate(iso){
-  var p = iso.split('-');
-  return p[2]+'/'+p[1]+'/'+p[0];
-}
-
-// Reloj informativo: la fecha/hora real que va a quedar grabada la calcula
-// el servidor en el momento de recibir el pedido (para no depender del
-// reloj del celular/PC de quien registra) — esto es solo para que quien
-// está cargando la llamada vea con qué hora se va a guardar.
 function actualizarRelojAuto(){
   var el = document.getElementById('relojAuto');
-  if(el) el.textContent = 'Se guarda automáticamente con la fecha y hora actuales: ' + fmtDate(hoyISO()) + ' ' + horaAhoraHHMM() + ' hs';
+  if(el) el.textContent = 'Se guarda automáticamente con la fecha y hora actuales: ' + hoyTxt() + ' hs';
 }
 
+// ── POST con respuesta real del servidor ──
+function enviar(payload){
+  return fetch(APPS_SCRIPT_URL, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(payload)})
+    .then(function(r){ return r.json(); })
+    .then(function(res){ if(!res || !res.ok) throw new Error((res && res.error) || 'Respuesta inválida del servidor'); return res; });
+}
+
+// ── Registrar ──
 function checkReady(){
-  var ok = document.getElementById('detalle').value.trim().length > 0;
+  var ok = document.getElementById('detalle').value.trim() &&
+           document.getElementById('supervisor').value &&
+           document.getElementById('linea').value;
   document.getElementById('btnRegistrar').disabled = !ok;
 }
-document.getElementById('detalle').addEventListener('input', checkReady);
 
 function registrarPedido(){
   var payload = {
     action: 'nuevo',
     id: 'ped_'+Date.now()+'_'+Math.random().toString(36).slice(2,7),
+    supervisor: document.getElementById('supervisor').value,
+    linea: document.getElementById('linea').value,
     detalle: document.getElementById('detalle').value.trim()
   };
-  document.getElementById('btnRegistrar').disabled = true;
-  document.getElementById('btnRegistrar').textContent = 'Guardando...';
+  var btn = document.getElementById('btnRegistrar');
+  var st = document.getElementById('statusRegistro');
+  btn.disabled = true; btn.textContent = 'Guardando...'; st.textContent = '';
 
-  fetch(APPS_SCRIPT_URL, {method:'POST', mode:'no-cors', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(payload)})
+  enviar(payload)
     .then(function(){
-      document.getElementById('statusRegistro').textContent = '✅ Llamada registrada.';
-      document.getElementById('statusRegistro').className = 'status ok';
-      limpiarFormulario();
-      setTimeout(actualizarTodo, 800);
+      st.textContent = '✅ Llamada registrada.'; st.className = 'status ok';
+      document.getElementById('detalle').value = '';
+      document.getElementById('supervisor').value = '';
+      document.getElementById('linea').value = '';
+      btn.textContent = 'Registrar llamada'; checkReady();
+      actualizarTodo();
     })
     .catch(function(err){
-      document.getElementById('statusRegistro').textContent = '⚠️ No se pudo registrar: '+err.message;
-      document.getElementById('statusRegistro').className = 'status err';
-      document.getElementById('btnRegistrar').disabled = false;
-      document.getElementById('btnRegistrar').textContent = 'Registrar llamada';
+      st.textContent = '⚠️ No se guardó: '+err.message; st.className = 'status err';
+      btn.textContent = 'Registrar llamada'; checkReady();
     });
 }
 
-function limpiarFormulario(){
-  document.getElementById('detalle').value='';
-  document.getElementById('btnRegistrar').textContent = 'Registrar llamada';
-  checkReady();
-}
-
+// ── Lista ──
 function setFiltro(f){
   filtroActual = f;
   document.querySelectorAll('.filtro-btn').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-f')===f); });
   renderLista();
 }
 
-function actualizarTodo(){
+function actualizarTodo(esAuto){
   var estado = document.getElementById('estadoConexion');
   estado.textContent = 'Actualizando...';
   fetch(APPS_SCRIPT_URL)
     .then(function(r){ return r.json(); })
     .then(function(data){
+      if(data.ok === false) throw new Error(data.error);
       PEDIDOS = (data.pedidos || []).map(function(p){
         var q = Object.assign({}, p);
         q.fecha = normFecha(p.fecha);
         q.hora = normHora(p.hora);
         return q;
       });
-      PEDIDOS = asignarCodigosFaltantes(PEDIDOS);
       estado.textContent = '✓ '+PEDIDOS.length+' pedidos cargados';
+      // Si estás escribiendo una resolución, el refresco automático no redibuja.
+      if(esAuto && abiertoId){ renderPendiente = true; return; }
       renderLista();
     })
-    .catch(function(){
-      estado.textContent = '⚠ Sin conexión con la planilla';
-    });
-}
-
-function parseFechaCmp(fecha){
-  var p = (fecha||'').split('/');
-  if(p.length!==3) return '';
-  return p[2]+p[1].padStart(2,'0')+p[0].padStart(2,'0');
+    .catch(function(){ estado.textContent = '⚠ Sin conexión con la planilla'; });
 }
 
 function renderLista(){
+  renderPendiente = false;
   var lista = document.getElementById('listaPedidos');
-  var hoy = fmtDate(hoyISO());
-
-  // actualizarTodo() vuelve a llamar a renderLista() cada 20 segundos para
-  // traer pedidos nuevos. Antes eso pisaba TODO el HTML de la lista sin
-  // avisar, así que si alguien estaba a mitad de escribir la Resolución
-  // (algo que puede tardar más de 20s) el cuadro se cerraba solo y perdía
-  // lo que llevaba escrito — el bug que reportó Matías. Ahora, antes de
-  // reconstruir la lista, guardamos qué cubo de Resolución estaba abierto
-  // y lo que tenía tipeado, y lo restauramos después de redibujar.
-  var formAbiertoId = null, borrador = '';
-  var formAbiertoEl = document.querySelector('.atender-form.on');
-  if(formAbiertoEl){
-    formAbiertoId = formAbiertoEl.id.replace('atenderForm_', '');
-    var taAbierto = document.getElementById('notaAtencion_'+formAbiertoId);
-    if(taAbierto) borrador = taAbierto.value;
-  }
-
-  // "Registro del día" muestra solo los pedidos de HOY. Antes agrupaba y
-  // mostraba todas las fechas que hubiera en la planilla, lo cual no
-  // coincidía con lo que decía el título de la sección.
-  var pedidos = PEDIDOS.filter(function(p){ return p.fecha === hoy; });
+  var pedidos = PEDIDOS.slice();
   if(filtroActual==='pendientes') pedidos = pedidos.filter(function(p){return p.estado!=='Finalizado';});
   if(filtroActual==='atendidos') pedidos = pedidos.filter(function(p){return p.estado==='Finalizado';});
 
-  if(!pedidos.length){
-    lista.innerHTML = '<div class="vacio">No hay pedidos de hoy para mostrar.</div>';
-    return;
-  }
+  if(abiertoId && !PEDIDOS.some(function(p){ return p.id===abiertoId && p.estado!=='Finalizado'; })) abiertoId = null;
+
+  if(!pedidos.length){ lista.innerHTML = '<div class="vacio">No hay pedidos para mostrar.</div>'; return; }
+
+  var porFecha = {};
+  pedidos.forEach(function(p){ (porFecha[p.fecha]=porFecha[p.fecha]||[]).push(p); });
+  var fechasOrdenadas = Object.keys(porFecha).sort(function(a,b){ return parseFechaCmp(b).localeCompare(parseFechaCmp(a)); });
 
   var html = '';
-  var ordenados = pedidos.slice().sort(function(a,b){ return a.hora<b.hora?1:-1; });
-  ordenados.forEach(function(p){
+  fechasOrdenadas.forEach(function(fecha){
+    var delDia = porFecha[fecha].slice().sort(function(a,b){ return (b.hora||'').localeCompare(a.hora||''); });
+    html += '<div class="fecha-titulo">'+esc(fecha||'Sin fecha')+'</div>';
+    delDia.forEach(function(p){
       var pendiente = p.estado !== 'Finalizado';
-      var cls = pendiente ? 'pendiente' : 'atendido';
-      html += '<div class="pedido-card '+cls+'">'+
-        '<div class="ped-top">'+
-          '<div>'+
-            '<span class="ped-hora">'+esc(p.hora)+'</span>'+
-            '<span class="ped-codigo">'+esc(p.codigo)+'</span>'+
-            '<div class="ped-detalle">'+esc(detalleDeLlamada(p))+'</div>'+
-            '<div class="ped-meta">🕐 Turno '+esc(p.turno)+'</div>'+
-          '</div>'+
-          '<span class="chip '+(pendiente?'chip-pend':'chip-atend')+'">'+(pendiente?'Pendiente':'Finalizado')+'</span>'+
+      var meta = [];
+      if(p.supervisor) meta.push('👤 '+esc(p.supervisor));
+      if(p.linea) meta.push('🏭 '+esc(p.linea));
+      if(p.turno) meta.push('🕐 Turno '+esc(p.turno));
+      var abierto = pendiente && p.id===abiertoId;
+      var b = borradores[p.id] || {};
+      html += '<div class="pedido-card '+(pendiente?'pendiente':'atendido')+'">'+
+        '<div class="ped-top"><div>'+
+          '<span class="ped-hora">'+esc(p.hora)+'</span>'+
+          '<span class="ped-codigo">'+esc(p.codigo)+'</span>'+
+          '<div class="ped-detalle">'+esc(detalleDeLlamada(p))+'</div>'+
+          '<div class="ped-meta">'+meta.join(' · ')+'</div>'+
         '</div>'+
+        '<span class="chip '+(pendiente?'chip-pend':'chip-atend')+'">'+(pendiente?'Pendiente':'Finalizado')+'</span></div>'+
         (pendiente
-          ? '<button class="btn btn-gh btn-sm" style="margin-top:8px" onclick="toggleAtenderForm(\''+p.id+'\')">✓ Marcar finalizado</button>'+
-            '<div class="atender-form" id="atenderForm_'+p.id+'">'+
+          ? '<button class="btn btn-gh btn-sm" style="margin-top:8px" onclick="toggleAtenderForm(\''+esc(p.id)+'\')">✓ Marcar finalizado</button>'+
+            '<div class="atender-form'+(abierto?' on':'')+'" id="atenderForm_'+esc(p.id)+'">'+
               '<div class="atender-ref">Vas a cerrar <b>'+esc(p.codigo)+'</b> — '+esc(truncar(detalleDeLlamada(p), 70))+'</div>'+
+              '<label>Técnico que atendió</label>'+
+              '<select id="tecnico_'+esc(p.id)+'" onchange="guardarBorrador(\''+esc(p.id)+'\')">'+opcionesTecnicos(b.tecnico)+'</select>'+
               '<label>Resolución</label>'+
-              '<textarea id="notaAtencion_'+p.id+'" placeholder="¿Qué se hizo para resolverlo?"></textarea>'+
-              '<button class="btn btn-ac" style="margin-top:0" onclick="confirmarAtencion(\''+p.id+'\')">Confirmar</button>'+
+              '<textarea id="notaAtencion_'+esc(p.id)+'" oninput="guardarBorrador(\''+esc(p.id)+'\')" placeholder="¿Qué se hizo para resolverlo?">'+esc(b.nota)+'</textarea>'+
+              '<button class="btn btn-ac" style="margin-top:0" id="btnConf_'+esc(p.id)+'" onclick="confirmarAtencion(\''+esc(p.id)+'\')">Confirmar</button>'+
+              '<div class="err-inline" id="errAt_'+esc(p.id)+'"></div>'+
             '</div>'
-          : (p.notaResolucion
-              ? '<div class="nota-atendido">✓ Resolución: '+esc(p.notaResolucion)+
-                (p.fechaAtencion ? '<span class="cierre">Cerrado el '+esc(p.fechaAtencion)+'</span>' : '')+
+          : ((p.tecnico || p.notaResolucion)
+              ? '<div class="nota-atendido">'+
+                  (p.tecnico ? '🔧 '+esc(p.tecnico)+'<br>' : '')+
+                  (p.notaResolucion ? '✓ Resolución: '+esc(p.notaResolucion) : '')+
+                  (p.fechaAtencion ? '<span class="cierre">Cerrado el '+esc(p.fechaAtencion)+'</span>' : '')+
                 '</div>'
               : ''))+
       '</div>';
+    });
   });
   lista.innerHTML = html;
-
-  // Restaurar el cubo que estaba abierto (si el pedido sigue pendiente
-  // después de traer los datos nuevos) junto con lo que ya se había
-  // escrito, y devolver el foco para que se pueda seguir tipeando sin
-  // notar que la lista se redibujó atrás.
-  if(formAbiertoId){
-    var formRestaurado = document.getElementById('atenderForm_'+formAbiertoId);
-    if(formRestaurado){
-      formRestaurado.classList.add('on');
-      var taRestaurado = document.getElementById('notaAtencion_'+formAbiertoId);
-      if(taRestaurado){
-        taRestaurado.value = borrador;
-        taRestaurado.focus();
-        var largo = taRestaurado.value.length;
-        taRestaurado.setSelectionRange(largo, largo);
-      }
-    }
-  }
 }
 
-// Deja abierto un solo cubo de Resolución a la vez (tipo acordeón). Antes
-// se podían abrir varios pedidos pendientes al mismo tiempo, y con varios
-// textarea sueltos en pantalla no quedaba claro cuál pertenecía a cuál —
-// esto lo evita de raíz, y además arriba del textarea se repite el código
-// y el detalle del pedido que se está por cerrar.
+function guardarBorrador(id){
+  borradores[id] = {
+    tecnico: document.getElementById('tecnico_'+id).value,
+    nota: document.getElementById('notaAtencion_'+id).value
+  };
+}
+
+// Un solo cuadro de Resolución abierto a la vez.
 function toggleAtenderForm(id){
-  var el = document.getElementById('atenderForm_'+id);
-  var estabaAbierto = el.classList.contains('on');
+  abiertoId = (abiertoId === id) ? null : id;
   document.querySelectorAll('.atender-form.on').forEach(function(f){ f.classList.remove('on'); });
-  if(!estabaAbierto) el.classList.add('on');
-}
-
-function truncar(s, n){
-  s = s || '';
-  return s.length > n ? s.slice(0, n-1)+'…' : s;
+  if(abiertoId) document.getElementById('atenderForm_'+id).classList.add('on');
+  if(!abiertoId && renderPendiente) renderLista();
 }
 
 function confirmarAtencion(id){
+  var tecnico = document.getElementById('tecnico_'+id).value;
   var resolucion = document.getElementById('notaAtencion_'+id).value.trim();
-  var payload = {
-    action: 'atender',
-    id: id,
-    resolucion: resolucion
-  };
-  fetch(APPS_SCRIPT_URL, {method:'POST', mode:'no-cors', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(payload)})
-    .then(function(){ setTimeout(actualizarTodo, 800); })
-    .catch(function(){ alert('No se pudo marcar como finalizado (sin conexión).'); });
+  var err = document.getElementById('errAt_'+id);
+  if(!tecnico || !resolucion){ err.textContent = 'Elegí el técnico y escribí la resolución.'; return; }
+  var btn = document.getElementById('btnConf_'+id);
+  btn.disabled = true; btn.textContent = 'Guardando...'; err.textContent = '';
+
+  enviar({ action:'atender', id:id, tecnico:tecnico, resolucion:resolucion })
+    .then(function(){
+      delete borradores[id];
+      abiertoId = null;
+      actualizarTodo();
+    })
+    .catch(function(e){
+      err.textContent = '⚠️ No se guardó: '+e.message;
+      btn.disabled = false; btn.textContent = 'Confirmar';
+    });
 }
 
 // ── Inicio ──
+document.getElementById('supervisor').innerHTML = opciones(SUPERVISORES, '— Elegí el supervisor —');
+document.getElementById('linea').innerHTML = opciones(LINEAS, '— Elegí la línea —');
+['detalle','supervisor','linea'].forEach(function(id){
+  document.getElementById(id).addEventListener(id==='detalle'?'input':'change', checkReady);
+});
 actualizarRelojAuto();
 setInterval(actualizarRelojAuto, 15000);
 checkReady();
 actualizarTodo();
-setInterval(actualizarTodo, 20000);
+setInterval(function(){ actualizarTodo(true); }, 20000);
 </script>
 </body>
 </html>
